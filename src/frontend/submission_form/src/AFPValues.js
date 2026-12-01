@@ -96,8 +96,10 @@ export function transformEntitiesIntoAfpString(entitiesList, prefix) {
     let addInfo = "";
     let results = [];
     for (entity of entitiesList) {
-        // Trim whitespace to handle trailing spaces
-        entity = entity.trim();
+        // Trim whitespace to handle trailing spaces. " | " separates the entities in the DB, but the search labels
+        // of transgenes join their synonyms with it ("A | B ( WBTransgene00000910 )"): joined with "; " instead, so
+        // the entity is stored as one (SCRUM-6598)
+        entity = entity.trim().replace(/ \| /g, "; ");
         if (addInfoRegex.test(entity)) {
             addInfo = addInfoRegex.exec(entity)[1];
             entity = entity.replace(addInfoRegex, "");
