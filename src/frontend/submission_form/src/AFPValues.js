@@ -90,23 +90,30 @@ export function extractEntitiesFromTfpString(entitiesString, prefix) {
  * WBGene for gene ids, which are usually stored in the DB without prefix)
  * @returns {string} a string containing the list of entities in AFP format, ready to be stored in the DB
  */
+/**
+ * the first name of a search label: the transgene labels list all the synonyms of the transgene joined by " | "
+ * ("A | B ( WBTransgene00000910 )"), which is also the separator between the entities in the DB, so only the first
+ * name is stored with the id (SCRUM-6598)
+ */
+function firstName(name) {
+    return name.split(" | ")[0].trim();
+}
+
 export function transformEntitiesIntoAfpString(entitiesList, prefix) {
     const addInfoRegex = / \( ([^ ]+) \)( \[[^ ]+\])?$/;
     let entity;
     let addInfo = "";
     let results = [];
     for (entity of entitiesList) {
-        // Trim whitespace to handle trailing spaces. " | " separates the entities in the DB, but the search labels
-        // of transgenes join their synonyms with it ("A | B ( WBTransgene00000910 )"): joined with "; " instead, so
-        // the entity is stored as one (SCRUM-6598)
-        entity = entity.trim().replace(/ \| /g, "; ");
+        // Trim whitespace to handle trailing spaces
+        entity = entity.trim();
         if (addInfoRegex.test(entity)) {
             addInfo = addInfoRegex.exec(entity)[1];
             entity = entity.replace(addInfoRegex, "");
             addInfo = addInfo.replace(prefix, "");
-            results.push(addInfo + ";%;" + entity);
+            results.push(addInfo + ";%;" + firstName(entity));
         } else {
-            results.push(entity);
+            results.push(firstName(entity));
         }
     }
     return results.join(" | ");
