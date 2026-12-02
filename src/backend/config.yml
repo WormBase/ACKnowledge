@@ -212,7 +212,51 @@ ntt_extraction:
     allele: []
     transgene: []
     species: ["4853", "30023", "8805", "216498", "1420681", "10231", "156766", "80388", "101142", "31138",
-              "88086", "34245", "5482"]
+              "88086", "34245", "5482", "32644"]
 
   inclusion_list:
     species: ["6239"]
+
+abc_paper_selection:
+  # WB papers created in the ABC in the last date_created_window_days days are candidates
+  date_created_window_days: 730
+  # a candidate must have all these ABC workflow tags, grouped by ABC search facet
+  required_workflow_tags:
+    file_workflow:
+      - ATP:0000163  # file converted to text
+    email_extraction:
+      - ATP:0000355  # email extraction complete
+    entity_extraction:
+      - ATP:0000214  # gene extraction complete
+      - ATP:0000398  # classical allele extraction complete (WB extracts alleles as classical alleles, #1318)
+      - ATP:0000250  # strain extraction complete
+      - ATP:0000251  # transgenic allele extraction complete
+      - ATP:0000203  # species extraction complete
+    reference_classification:
+      - ATP:0000170  # expression classification complete (otherexpr)
+      - ATP:0000168  # catalytic activity classification complete (catalyticact)
+      - ATP:0000171  # genetic interaction classification complete (geneint)
+      - ATP:0000244  # physical interaction classification complete (geneprod)
+      - ATP:0000245  # regulatory interaction classification complete (genereg)
+      - ATP:0000222  # RNAi classification complete (rnai)
+      - ATP:0000247  # allele phenotype classification complete (newmutant)
+      - ATP:0000248  # transgene overexpression phenotype classification complete (overexpr)
+
+abc_classifications:
+  # SCRUM-6608: ACKnowledge pre-checks a datatype when the latest ABC WB classifier tag (abc_document_classifier) for
+  # its topic is not negated and has one of precheck_levels. seqchange has no classifier: it is manual-only.
+  datatype_topics:
+    otherexpr: ATP:0000041
+    catalyticact: ATP:0000061
+    geneint: ATP:0000068
+    geneprod: ATP:0000069
+    genereg: ATP:0000070
+    rnai: ATP:0000082
+    newmutant: ATP:0000083
+    overexpr: ATP:0000084
+  precheck_levels: [HIGH, MEDIUM]
+
+ack_pipeline_tags:
+  # SCRUM-6608: the ABC tag source of what the pipeline pre-populates (ACKnowledge_pipeline, WB)
+  tag_source_id: 159
+  created_by: ACKnowledge_pipeline
