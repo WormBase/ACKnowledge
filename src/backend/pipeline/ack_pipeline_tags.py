@@ -15,6 +15,14 @@ CLASSIFICATION_DATA_NOVELTY = "ATP:0000335"
 CLASSIFICATION_DATA_CONTEXT = "ATP:0000323"
 
 
+def classification_note(level, score=None) -> str:
+    """the note of a classification tag: the classifier's level and score are kept here, not in confidence_level
+    and confidence_score, because the tag is the pre-check (negated or not), not the classification. The same text
+    as the sync_ack_tags script of caltech-curation-services (SCRUM-3873)."""
+    note = f"From ABC classification (positive if >= MEDIUM) - original value: {(level or '').upper()}"
+    return note if score is None else f"{note}, score {score:.2f}"
+
+
 def build_ack_pipeline_tags(paper_id, kept, entity_tag_fields, classifications, classification_config,
                             tag_source) -> List[dict]:
     """Build the ACKnowledge_pipeline tags that record what the pipeline pre-populates for a paper (SCRUM-6608).
@@ -64,8 +72,8 @@ def _classification_tags(paper_id, classifications, classification_config, tag_s
             continue
         level = classification.get("confidence_level")
         pre_checked = not classification["negated"] and (level or "").upper() in precheck_levels
-        tags.append(_tag(tag_source, topic=topic, negated=not pre_checked, confidence_level=level,
-                         confidence_score=classification.get("confidence_score"),
+        tags.append(_tag(tag_source, topic=topic, negated=not pre_checked,
+                         note=classification_note(level, classification.get("confidence_score")),
                          data_novelty=classification.get("data_novelty") or CLASSIFICATION_DATA_NOVELTY,
                          data_context=classification.get("data_context") or CLASSIFICATION_DATA_CONTEXT))
     return tags

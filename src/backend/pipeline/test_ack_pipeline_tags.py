@@ -58,6 +58,9 @@ def test_all_entities_excluded_gives_a_negated_tag():
                                 data_context="ATP:0000325")]
 
 
+ABC_NOTE = "From ABC classification (positive if >= MEDIUM) - original value: "
+
+
 def test_classification_positive_only_for_precheck_levels():
     tags = build(classifications={"ATP:0000082": classification("HIGH"),
                                   "ATP:0000041": classification("LOW", score=0.61),
@@ -65,11 +68,13 @@ def test_classification_positive_only_for_precheck_levels():
                                   "ATP:0000069": classification("medium")})
     by_topic = {tag["topic"]: tag for tag in tags if tag["topic"] in ("ATP:0000082", "ATP:0000041", "ATP:0000068",
                                                                       "ATP:0000069")}
-    assert by_topic["ATP:0000082"] == dict(AUDIT, topic="ATP:0000082", negated=False, confidence_level="HIGH",
-                                           confidence_score=0.8, data_novelty="ATP:0000335",
+    assert by_topic["ATP:0000082"] == dict(AUDIT, topic="ATP:0000082", negated=False,
+                                           note=ABC_NOTE + "HIGH, score 0.80",
+                                           data_novelty="ATP:0000335",
                                            data_context="ATP:0000323")
     assert by_topic["ATP:0000041"]["negated"] is True
-    assert (by_topic["ATP:0000041"]["confidence_level"], by_topic["ATP:0000041"]["confidence_score"]) == ("LOW", 0.61)
+    assert by_topic["ATP:0000041"]["note"] == ABC_NOTE + "LOW, score 0.61"
+    assert not any("confidence_level" in tag or "confidence_score" in tag for tag in by_topic.values())
     assert by_topic["ATP:0000068"]["negated"] is True
     assert by_topic["ATP:0000069"]["negated"] is False
     assert all("entity" not in by_topic[topic] for topic in by_topic)
