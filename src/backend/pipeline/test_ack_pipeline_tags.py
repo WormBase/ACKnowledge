@@ -27,9 +27,9 @@ def entity_tags(tags):
     return [tag for tag in tags if tag["topic"] in ENTITY_TOPICS]
 
 
-def test_entity_tags_copy_the_extractor_tag_fields():
+def test_entity_tags_copy_the_extractor_tag_fields_but_the_data_context():
     tags = build(kept={"gene": [("WB:WBGene00002974", "lev-1")]}, fields={"WB:WBGene00002974": GENE_FIELDS})
-    assert dict(GENE_FIELDS, entity="WB:WBGene00002974", negated=False, **AUDIT) in tags
+    assert dict(GENE_FIELDS, entity="WB:WBGene00002974", negated=False, data_context="ATP:0000406", **AUDIT) in tags
 
 
 def test_missing_fields_get_the_entity_defaults():
@@ -38,7 +38,7 @@ def test_missing_fields_get_the_entity_defaults():
                                                  "entity_id_validation": None, "data_novelty": None,
                                                  "data_context": None}})
     assert dict(AUDIT, topic="ATP:0000027", entity_type="ATP:0000027", entity="WB:WBStrain00043982", negated=False,
-                data_novelty="ATP:0000334", data_context="ATP:0000325") in tags
+                data_novelty="ATP:0000334", data_context="ATP:0000406") in tags
 
 
 def test_empty_types_get_one_negated_tag_each():
@@ -47,7 +47,7 @@ def test_empty_types_get_one_negated_tag_each():
     negated = sorted(tag["topic"] for tag in tags if tag["negated"])
     assert negated == ["ATP:0000027", "ATP:0000110", "ATP:0000123", "ATP:0000285"]
     assert dict(AUDIT, topic="ATP:0000285", negated=True, data_novelty="ATP:0000334",
-                data_context="ATP:0000325") in tags
+                data_context="ATP:0000405") in tags
 
 
 def test_all_entities_excluded_gives_a_negated_tag():
@@ -55,7 +55,7 @@ def test_all_entities_excluded_gives_a_negated_tag():
     tags = entity_tags(build(fields={"WB:WBStrain00043982": dict(GENE_FIELDS, topic="ATP:0000027")}))
     strain_tags = [tag for tag in tags if tag["topic"] == "ATP:0000027"]
     assert strain_tags == [dict(AUDIT, topic="ATP:0000027", negated=True, data_novelty="ATP:0000334",
-                                data_context="ATP:0000325")]
+                                data_context="ATP:0000405")]
 
 
 ABC_NOTE = "From ABC classification (positive if >= MEDIUM) - original value: "
@@ -71,7 +71,7 @@ def test_classification_positive_only_for_precheck_levels():
     assert by_topic["ATP:0000082"] == dict(AUDIT, topic="ATP:0000082", negated=False,
                                            note=ABC_NOTE + "HIGH, score 0.80",
                                            data_novelty="ATP:0000335",
-                                           data_context="ATP:0000323")
+                                           data_context="ATP:0000405")
     assert by_topic["ATP:0000041"]["negated"] is True
     assert by_topic["ATP:0000041"]["note"] == ABC_NOTE + "LOW, score 0.61"
     assert not any("confidence_level" in tag or "confidence_score" in tag for tag in by_topic.values())
@@ -112,4 +112,16 @@ def test_classification_without_novelty_or_context_gets_the_classifier_defaults(
     rnai = dict(classification("HIGH"), data_novelty=None, data_context=None)
     tags = build(classifications={"ATP:0000082": rnai})
     tag = [t for t in tags if t["topic"] == "ATP:0000082"][0]
-    assert (tag["data_novelty"], tag["data_context"]) == ("ATP:0000335", "ATP:0000323")
+    assert (tag["data_novelty"], tag["data_context"]) == ("ATP:0000335", "ATP:0000405")
+
+
+def test_data_context_is_the_ack_form_one_whatever_the_abc_tags_carry():
+    # the extractor's ATP:0000325 is deprecated and the classifier's ATP:0000323 is wider than the author's
+    # ATP:0000405: with either, the author's ACKnowledge_form answers would validate nothing
+    tags = build(kept={"gene": [("WB:WBGene00002974", "lev-1")]},
+                 fields={"WB:WBGene00002974": dict(GENE_FIELDS, data_context="ATP:0000325")},
+                 classifications={"ATP:0000082": classification("HIGH")})
+    contexts = {(tag["topic"], tag.get("entity")): tag["data_context"] for tag in tags}
+    assert contexts[("ATP:0000005", "WB:WBGene00002974")] == "ATP:0000406"
+    assert contexts[("ATP:0000027", None)] == "ATP:0000405"
+    assert contexts[("ATP:0000082", None)] == "ATP:0000405"
