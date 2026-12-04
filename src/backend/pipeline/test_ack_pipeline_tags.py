@@ -7,12 +7,12 @@ CLASSIFICATION_CONFIG = {"datatype_topics": {"rnai": "ATP:0000082", "otherexpr":
 AUDIT = {"tag_source_id": 159, "created_by": "ACKnowledge_pipeline", "updated_by": "ACKnowledge_pipeline"}
 EMPTY_KEPT = {"gene": [], "allele": [], "strain": [], "transgene": [], "species": []}
 GENE_FIELDS = {"topic": "ATP:0000005", "entity_type": "ATP:0000005", "species": "NCBITaxon:6239",
-               "entity_id_validation": "alliance", "data_novelty": "ATP:0000334", "data_context": "ATP:0000325"}
+               "entity_id_validation": "alliance", "data_novelty": "ATP:0000334", "data_context": "ATP:0000406"}
 
 
 def classification(level, negated=False, score=0.8):
     return {"negated": negated, "confidence_level": level, "confidence_score": score, "data_novelty": "ATP:0000335",
-            "data_context": "ATP:0000323", "ml_model_version": 2, "date_created": "2026-05-07T00:00:00"}
+            "data_context": "ATP:0000406", "ml_model_version": 2, "date_created": "2026-05-07T00:00:00"}
 
 
 def build(kept=None, fields=None, classifications=None):
@@ -47,7 +47,7 @@ def test_empty_types_get_one_negated_tag_each():
     negated = sorted(tag["topic"] for tag in tags if tag["negated"])
     assert negated == ["ATP:0000027", "ATP:0000110", "ATP:0000123", "ATP:0000285"]
     assert dict(AUDIT, topic="ATP:0000285", negated=True, data_novelty="ATP:0000334",
-                data_context="ATP:0000405") in tags
+                data_context="ATP:0000406") in tags
 
 
 def test_all_entities_excluded_gives_a_negated_tag():
@@ -55,7 +55,7 @@ def test_all_entities_excluded_gives_a_negated_tag():
     tags = entity_tags(build(fields={"WB:WBStrain00043982": dict(GENE_FIELDS, topic="ATP:0000027")}))
     strain_tags = [tag for tag in tags if tag["topic"] == "ATP:0000027"]
     assert strain_tags == [dict(AUDIT, topic="ATP:0000027", negated=True, data_novelty="ATP:0000334",
-                                data_context="ATP:0000405")]
+                                data_context="ATP:0000406")]
 
 
 ABC_NOTE = "From ABC classification (positive if >= MEDIUM) - original value: "
@@ -71,7 +71,7 @@ def test_classification_positive_only_for_precheck_levels():
     assert by_topic["ATP:0000082"] == dict(AUDIT, topic="ATP:0000082", negated=False,
                                            note=ABC_NOTE + "HIGH, score 0.80",
                                            data_novelty="ATP:0000335",
-                                           data_context="ATP:0000405")
+                                           data_context="ATP:0000406")
     assert by_topic["ATP:0000041"]["negated"] is True
     assert by_topic["ATP:0000041"]["note"] == ABC_NOTE + "LOW, score 0.61"
     assert not any("confidence_level" in tag or "confidence_score" in tag for tag in by_topic.values())
@@ -101,7 +101,7 @@ def test_entity_topic_is_the_type_topic_whatever_the_extractor_topic():
     tags = build(kept={"allele": [("WB:WBVar00088809", "md176")]},
                  fields={"WB:WBVar00088809": {"topic": "ATP:0000006", "entity_type": "ATP:0000006",
                                               "species": "NCBITaxon:6239", "data_novelty": "ATP:0000334",
-                                              "data_context": "ATP:0000325"}})
+                                              "data_context": "ATP:0000406"}})
     allele = [tag for tag in tags if tag.get("entity") == "WB:WBVar00088809"]
     assert [(tag["topic"], tag["entity_type"]) for tag in allele] == [("ATP:0000285", "ATP:0000285")]
     assert allele[0]["species"] == "NCBITaxon:6239"
@@ -112,16 +112,16 @@ def test_classification_without_novelty_or_context_gets_the_classifier_defaults(
     rnai = dict(classification("HIGH"), data_novelty=None, data_context=None)
     tags = build(classifications={"ATP:0000082": rnai})
     tag = [t for t in tags if t["topic"] == "ATP:0000082"][0]
-    assert (tag["data_novelty"], tag["data_context"]) == ("ATP:0000335", "ATP:0000405")
+    assert (tag["data_novelty"], tag["data_context"]) == ("ATP:0000335", "ATP:0000406")
 
 
 def test_data_context_is_the_ack_form_one_whatever_the_abc_tags_carry():
-    # the extractor's ATP:0000325 is deprecated and the classifier's ATP:0000323 is wider than the author's
-    # ATP:0000405: with either, the author's ACKnowledge_form answers would validate nothing
+    # an ABC tag on another term (an older tag on the wider ATP:0000405, say) would not be validated by the
+    # author's ACKnowledge_form answers on ATP:0000406
     tags = build(kept={"gene": [("WB:WBGene00002974", "lev-1")]},
-                 fields={"WB:WBGene00002974": dict(GENE_FIELDS, data_context="ATP:0000325")},
+                 fields={"WB:WBGene00002974": dict(GENE_FIELDS, data_context="ATP:0000405")},
                  classifications={"ATP:0000082": classification("HIGH")})
     contexts = {(tag["topic"], tag.get("entity")): tag["data_context"] for tag in tags}
     assert contexts[("ATP:0000005", "WB:WBGene00002974")] == "ATP:0000406"
-    assert contexts[("ATP:0000027", None)] == "ATP:0000405"
-    assert contexts[("ATP:0000082", None)] == "ATP:0000405"
+    assert contexts[("ATP:0000027", None)] == "ATP:0000406"
+    assert contexts[("ATP:0000082", None)] == "ATP:0000406"

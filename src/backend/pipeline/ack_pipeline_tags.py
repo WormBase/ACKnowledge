@@ -10,9 +10,9 @@ ENTITY_TOPICS = {"gene": "ATP:0000005", "allele": "ATP:0000285", "strain": "ATP:
 # the conventions of the ABC entity extractor and of the imported ACKnowledge tags (SCRUM-6622)
 ENTITY_DATA_NOVELTY = "ATP:0000334"
 # the data_context of the ACKnowledge_form tags of the author's answers, from wbtools, so that the answers validate
-# these tags: experimentally studied entity (ATP:0000406) on the entity tags, experimental data (ATP:0000405) on the
-# topic-only ones ("none found" and the data types). Always these, not the extractor's or the classifier's value:
-# the ABC validates nothing across ATP:0000325 (deprecated) or from the narrower ATP:0000405 down to ATP:0000323
+# these tags: experimentally studied data (ATP:0000406) on every tag, entity or topic-only ("none found" and the data
+# types), the ABC's WB default since 2026-12-04 (SCRUM-6815). Always this, not the extractor's or the classifier's
+# value: the ABC validates nothing across ATP:0000325 (deprecated) or from ATP:0000406 up to a wider term
 ENTITY_DATA_CONTEXT = CONTEXT_ENTITY
 TOPIC_DATA_CONTEXT = CONTEXT_CLASSIFICATION
 # the value of the ABC WB classifier tags, used if a classifier tag lacks it (the ABC requires data_novelty)
