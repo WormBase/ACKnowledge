@@ -15,7 +15,9 @@ from wbtools.literature.ack_form.abc import get_ack_form_source_id, get_ack_form
 from wbtools.literature.ack_form.paper_data import load_paper_data
 from wbtools.literature.paper import ABCRequestError
 
+from src.backend.common.abc_autocomplete import species_taxa
 from src.backend.common.abc_paper_data import INTERACTIVE_TIMEOUT
+from src.backend.common.species_taxa import tag_species_taxa
 
 logger = logging.getLogger(__name__)
 
@@ -66,12 +68,37 @@ def resolve_saver(db, raw_person_id: Optional[str]) -> str:
     return "WBPerson" + match.group(1)
 
 
+def add_species_taxa(data, paper_id: str, form_taxa: Dict[str, str], abc_tags: List[dict]) -> None:
+    """set the taxon of each of the paper's species names, by taxon first and by name only as a fallback (SCRUM-7039)
+
+    Caltech stores species by name. Each name's taxon is, in this order: the one the form sent with it, the one the
+    paper's ACKnowledge_form tag of that name holds, the one WormBase's species list (pap_species_index) gives it,
+    and an exact name match in the A-team. A name none of these has stays unresolved.
+
+    Raises:
+        ABCRequestError: if the ABC can't be read
+    """
+    data.species_taxon.update(tag_species_taxa(abc_tags))
+    data.species_taxon.update(form_taxa)
+    names = set()
+    for table in ("afp_species", "tfp_species"):
+        row = data.tables.get(table, {}).get(paper_id)
+        for item in (row.data if row is not None else "").split(" | "):
+            name = item.split(";%;", 1)[0].strip()
+            if name and name not in data.species_taxon:
+                names.add(name)
+    if names:
+        data.species_taxon.update(species_taxa(names))
+
+
 def saved_tables(media: dict) -> List[str]:
     return sorted({table for field, tables in FORM_FIELD_TABLES.items() if field in media for table in tables})
 
 
-def sync_paper_to_abc(db, paper_id: str, media: dict) -> bool:
+def sync_paper_to_abc(db, paper_id: str, media: dict, form_taxa: Optional[Dict[str, str]] = None) -> bool:
     """send the ABC changes of this save as one batch; returns whether a batch was sent
+
+    form_taxa: the taxon of each species name the form sent with one (split_form_species)
 
     Raises:
         ABCRequestError: if the paper is not in the ABC or the ABC can't be read or refuses the batch
@@ -83,10 +110,12 @@ def sync_paper_to_abc(db, paper_id: str, media: dict) -> bool:
     if curie is None:
         raise ABCRequestError(f"WBPaper{paper_id} is not in the ABC")
     data = load_paper_data(db.afp.curs, paper_id)
+    abc_tags = get_ack_form_tags(curie, timeout=INTERACTIVE_TIMEOUT)
+    if "afp_species" in tables:
+        add_species_taxa(data, paper_id, form_taxa or {}, abc_tags)
     template, problems = answer_set(paper_id, curie, data)
     for topic, problem in problems:
         logger.warning(f"WBPaper{paper_id} {topic}: {problem}")
-    abc_tags = get_ack_form_tags(curie, timeout=INTERACTIVE_TIMEOUT)
     saver = resolve_saver(db, media.get("person_id"))
     batch = plan_changes(template, abc_tags, contributors(data, paper_id, abc_tags, saver), section_keys(tables),
                          saver, get_ack_form_source_id(timeout=INTERACTIVE_TIMEOUT),

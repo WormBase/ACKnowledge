@@ -9,13 +9,16 @@ from typing import List
 from urllib.request import urlopen
 
 from wbtools.db.dbmanager import WBDBManager
+from wbtools.literature.paper import ABCRequestError
 
 from src.backend.api.endpoints.ack_form_abc import sync_paper_to_abc
+from src.backend.common.abc_autocomplete import SEARCHES as ABC_AUTOCOMPLETE_TYPES, autocomplete_lines, species_taxa
 from src.backend.common.abc_paper_data import (WB_PAPER_ID, AbcUnavailableError, ack_pipeline_levels,
                                                ack_pipeline_tfp_strings, get_ack_form_afp_values,
                                                get_ack_pipeline_tags)
 from src.backend.common.config import load_config_from_file
 from src.backend.common.emailtools import EmailManager, to_redirect_url
+from src.backend.common.species_taxa import names_without_ids, split_form_species, with_taxon_ids
 from src.backend.common.google_drive_service import GoogleDriveService
 
 logger = logging.getLogger(__name__)
@@ -72,10 +75,11 @@ class PaperInfoReader:
             return body
         for datatype in MANUAL_ONLY_DATATYPES:
             self._field(data, datatype).pop("blackbox", None)
-        for table, value in get_ack_form_afp_values(paper_id).items():
+        for table, value in get_ack_form_afp_values(paper_id, species_ids=True).items():
             self._field(data, table[len("afp_"):])["afp"] = value
         tags = get_ack_pipeline_tags(paper_id)
         if tags is None:
+            self._add_species_ids(data)
             return json.dumps(data)
         levels = ack_pipeline_levels(tags, self.datatype_topics)
         if levels:
@@ -85,11 +89,33 @@ class PaperInfoReader:
                 field.pop("blackbox", None)
                 if datatype in levels:
                     field["blackbox"] = levels[datatype]
-        tfp_strings = ack_pipeline_tfp_strings(tags)
+        tfp_strings = ack_pipeline_tfp_strings(tags, species_ids=True)
         if tfp_strings is not None:
             for table, value in tfp_strings.items():
                 self._field(data, table)["tfp"] = value
+        self._add_species_ids(data)
         return json.dumps(data)
+
+    @staticmethod
+    def _add_species_ids(data):
+        """give a taxon id to the species still listed by name only (Caltech's pre-populated species, for papers
+        without ACKnowledge_pipeline tags), from an exact name match in the A-team (SCRUM-7039); without the ABC the
+        names stay as they are and the save resolves them"""
+        species = data.get("species")
+        if not isinstance(species, dict):
+            return
+        names = [name for key in ("afp", "tfp") if isinstance(species.get(key), str)
+                 for name in names_without_ids(species[key])]
+        if not names:
+            return
+        try:
+            taxa = species_taxa(names)
+        except ABCRequestError as e:
+            logger.warning(f"Species names left without taxon ids: {e}")
+            return
+        for key in ("afp", "tfp"):
+            if isinstance(species.get(key), str):
+                species[key] = with_taxon_ids(species[key], taxa)
 
     @staticmethod
     def _field(data, key):
@@ -99,6 +125,7 @@ class PaperInfoReader:
 
 
 class AutocompleteReader:
+    """the form's autocompletes: from the A-team through the ABC, persons from the caltech-curation CGI (SCRUM-7039)"""
 
     def __init__(self):
         self.base_url = os.getenv("AUTOCOMPLETE_API", "https://caltech-curation.textpressolab.com/pub/cgi-bin/forms/datatype_objects.cgi?action=autocompleteXHR")
@@ -108,15 +135,8 @@ class AutocompleteReader:
         entity = req.get_param("userValue")
         if not search_type or not entity:
             raise falcon.HTTPBadRequest("Missing parameters", "Both 'objectType' and 'userValue' parameters are required.")
-
-        url = f"{self.base_url}&objectType={urllib.parse.quote(search_type)}&userValue={urllib.parse.quote(entity)}"
-        try:
-            data = urlopen(url)
-            resp.body = data.read().decode('utf-8')
-            resp.status = falcon.HTTP_200
-        except Exception as e:
-            logger.error(f"Error fetching autocomplete data: {e}")
-            raise falcon.HTTPInternalServerError("Error fetching autocomplete data")
+        resp.body = autocomplete(search_type, entity, self.base_url)
+        resp.status = falcon.HTTP_200
 
 
 class DiseaseAutocompleteReader:
@@ -128,15 +148,20 @@ class DiseaseAutocompleteReader:
         search_term = req.get_param("userValue")
         if not search_term:
             raise falcon.HTTPBadRequest("Missing parameter", "'userValue' parameter is required.")
+        resp.body = autocomplete("humandoid", search_term, self.base_url)
+        resp.status = falcon.HTTP_200
 
-        url = f"{self.base_url}&objectType=humandoid&userValue={urllib.parse.quote(search_term)}"
-        try:
-            data = urlopen(url)
-            resp.body = data.read().decode('utf-8')
-            resp.status = falcon.HTTP_200
-        except Exception as e:
-            logger.error(f"Error fetching disease autocomplete data: {e}")
-            raise falcon.HTTPInternalServerError("Error fetching disease autocomplete data")
+
+def autocomplete(search_type: str, entity: str, cgi_url: str) -> str:
+    """the autocomplete text lines of one search: from the ABC for the types it serves, else from the CGI"""
+    try:
+        if search_type in ABC_AUTOCOMPLETE_TYPES:
+            return autocomplete_lines(search_type, entity)
+        data = urlopen(f"{cgi_url}&objectType={urllib.parse.quote(search_type)}&userValue={urllib.parse.quote(entity)}")
+        return data.read().decode('utf-8')
+    except Exception as e:
+        logger.error(f"Error fetching {search_type} autocomplete data: {e}")
+        raise falcon.HTTPInternalServerError("Error fetching autocomplete data")
 
 
 class FeedbackFormReader:
@@ -207,6 +232,10 @@ class FeedbackFormWriter:
             )
         submission = None
         abc_written = False
+        # the form sends each species with its taxon; Caltech stores the names, the ABC sync gets the taxa (SCRUM-7039)
+        form_taxa = {}
+        if isinstance(req.media.get("species_list"), str):
+            req.media["species_list"], form_taxa = split_form_species(req.media["species_list"])
         try:
             with self.db.transaction():
                 self.logger.info("paper found")
@@ -217,7 +246,7 @@ class FeedbackFormWriter:
                 self._write_answers(paper_id, req.media)
                 if "comments" in req.media:
                     submission = self._write_final_submission(paper_id, req.media)
-                abc_written = sync_paper_to_abc(self.db, paper_id, req.media)
+                abc_written = sync_paper_to_abc(self.db, paper_id, req.media, form_taxa)
         except Exception as e:
             if abc_written:
                 self.logger.error(f"ABC ahead of Caltech for paper {paper_id}: the ABC batch was applied but the "

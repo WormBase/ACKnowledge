@@ -67,9 +67,20 @@ def test_partial_save_sends_one_batch_and_commits():
     result, sync, _ = post(db, {"rnai_pheno": "checked", "person_id": "two100"})
     assert result.status_code == 200
     sync.assert_called_once()
-    assert sync.call_args.args[1:] == (PAPER, {"rnai_pheno": "checked", "person_id": "two100", "passwd": "123.4"})
+    assert sync.call_args.args[1:] == (PAPER, {"rnai_pheno": "checked", "person_id": "two100", "passwd": "123.4"},
+                                       {})
     assert db.events == ["begin", "commit"]
     db.afp.set_submitted_rnai_pheno.assert_called_once()
+
+
+def test_species_save_stores_names_and_sends_the_taxa_to_the_sync():
+    db = FakeDB()
+    result, sync, _ = post(db, {"species_list": "54126;%;Pristionchus pacificus | Caenorhabditis elegans",
+                                "person_id": "two100"})
+    assert result.status_code == 200
+    db.afp.set_submitted_species_list.assert_called_once_with(
+        species="Pristionchus pacificus | Caenorhabditis elegans", paper_id=PAPER)
+    assert sync.call_args.args[3] == {"Pristionchus pacificus": "NCBITaxon:54126"}
 
 
 def test_abc_error_rolls_back_and_returns_500():

@@ -142,6 +142,15 @@ def test_ack_pipeline_tfp_strings():
                                               "strain": "", "transgene": "", "species": "Caenorhabditis elegans"}
 
 
+def test_ack_pipeline_tfp_strings_with_species_ids():
+    tags = empty_paper_tags()
+    tags["has_ack_pipeline_entity_tags"] = True
+    tags["entities"]["ACKnowledge_pipeline"]["species"] = [("NCBITaxon:6239", "Caenorhabditis elegans"),
+                                                           ("NCBITaxon:54126", "Pristionchus pacificus")]
+    assert ack_pipeline_tfp_strings(tags, species_ids=True)["species"] == \
+        "6239;%;Caenorhabditis elegans | 54126;%;Pristionchus pacificus"
+
+
 def test_no_ack_pipeline_entity_tags_gives_none():
     tags = empty_paper_tags()
     tags["entities"]["abc_entity_extractor"]["gene"] = [("WB:WBGene00000009", "zyg-1")]
@@ -177,3 +186,16 @@ def test_non_numeric_paper_ids_never_reach_the_abc():
         with mock.patch("src.backend.common.abc_paper_data.get_abc_curie") as curie:
             assert get_ack_pipeline_tags(bad) is None
         curie.assert_not_called()
+
+
+def test_saved_species_come_with_the_taxon_of_their_tag():
+    tag = {"topic_entity_tag_id": 1, "topic": "ATP:0000123", "entity": "NCBITaxon:1598", "negated": False,
+           "note": "Lactobacillus reuteri ( NCBITaxon:1598 )"}
+    with mock.patch("src.backend.common.abc_paper_data.get_abc_curie", return_value="AGRKB:101"), \
+            mock.patch("src.backend.common.abc_paper_data.get_ack_form_tags", return_value=[tag]), \
+            mock.patch("src.backend.common.abc_paper_data.afp_values_from_tags",
+                       return_value={"afp_species": "Lactobacillus reuteri"}):
+        from src.backend.common.abc_paper_data import get_ack_form_afp_values
+        assert get_ack_form_afp_values("00000001")["afp_species"] == "Lactobacillus reuteri"
+        assert get_ack_form_afp_values("00000001", species_ids=True)["afp_species"] == \
+            "1598;%;Lactobacillus reuteri"

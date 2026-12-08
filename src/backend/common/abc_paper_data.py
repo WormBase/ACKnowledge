@@ -6,6 +6,8 @@ from wbtools.literature.abc_tags import ACK_PIPELINE_SOURCE_METHOD, get_abc_curi
 from wbtools.literature.ack_form.abc import get_ack_form_tags
 from wbtools.literature.ack_form.reverse import afp_values_from_tags
 
+from src.backend.common.species_taxa import tag_species_taxa, with_taxon_ids
+
 logger = logging.getLogger(__name__)
 
 TFP_KEYS = {"gene": "genes", "allele": "alleles", "strain": "strains", "transgene": "transgenes",
@@ -51,12 +53,16 @@ def kept_entities(entities, exclusion_lists) -> Dict[str, List[Tuple[str, str]]]
     return kept
 
 
-def format_tfp_values(kept) -> Dict[str, List[str]]:
-    """Format kept entities as the tfp_* values: "<id>;%;<name>" (genes without the WBGene prefix), species by name."""
+def format_tfp_values(kept, species_ids: bool = False) -> Dict[str, List[str]]:
+    """Format kept entities as the tfp_* values: "<id>;%;<name>" (genes without the WBGene prefix), species by name,
+    or, with species_ids, as "<taxon id>;%;<name>" like the other entities (the form, SCRUM-7039)."""
     values = {}
     for entity_type, key in TFP_KEYS.items():
         pairs = kept.get(entity_type, [])
-        if entity_type == "species":
+        if entity_type == "species" and species_ids:
+            values[key] = sorted({f"{_tfp_id(entity_type, curie)};%;{name}" for curie, name in pairs},
+                                 key=lambda item: (item.split(";%;", 1)[1], item))
+        elif entity_type == "species":
             values[key] = sorted({name for _, name in pairs})
         else:
             values[key] = [f"{_tfp_id(entity_type, curie)};%;{name}" for curie, name in pairs]
@@ -115,15 +121,16 @@ def ack_pipeline_levels(tags, datatype_topics) -> Dict[str, str]:
     return levels
 
 
-def ack_pipeline_tfp_strings(tags) -> Optional[Dict[str, str]]:
+def ack_pipeline_tfp_strings(tags, species_ids: bool = False) -> Optional[Dict[str, str]]:
     """Get the entities ACKnowledge pre-populated, from the paper's ACKnowledge_pipeline tags, as tfp_* strings.
 
     Returns None if the paper has no ACKnowledge_pipeline entity tags: the caller then keeps the Caltech tfp_* values.
-    The exclusion lists are not applied again: the pipeline applied them when it wrote the tags.
+    The exclusion lists are not applied again: the pipeline applied them when it wrote the tags. With species_ids,
+    species are "<taxon id>;%;<name>" (the form, SCRUM-7039).
     """
     if not tags["has_ack_pipeline_entity_tags"]:
         return None
-    values = format_tfp_values(kept_entities(tags["entities"][ACK_PIPELINE_SOURCE_METHOD], {}))
+    values = format_tfp_values(kept_entities(tags["entities"][ACK_PIPELINE_SOURCE_METHOD], {}), species_ids)
     return {table: TFP_SEPARATOR.join(values[key]) for key, table in TFP_TABLES.items()}
 
 
@@ -131,9 +138,10 @@ class AbcUnavailableError(Exception):
     """the saved author answers can't be read from the ABC"""
 
 
-def get_ack_form_afp_values(wb_paper_id) -> Dict[str, Optional[str]]:
+def get_ack_form_afp_values(wb_paper_id, species_ids: bool = False) -> Dict[str, Optional[str]]:
     """Get the saved author answers of a WB paper as the afp_* values the form and the dashboard parse, rebuilt from
-    the paper's ACKnowledge_form tags in the ABC (SCRUM-4141). None = not answered.
+    the paper's ACKnowledge_form tags in the ABC (SCRUM-4141). None = not answered. With species_ids, each species
+    is "<taxon id>;%;<name>", the taxon its tag holds (the form, SCRUM-7039).
 
     Raises AbcUnavailableError if the paper's tags can't be read: unlike the pipeline values, there is no fallback to
     Caltech's copy.
@@ -144,7 +152,11 @@ def get_ack_form_afp_values(wb_paper_id) -> Dict[str, Optional[str]]:
         curie = get_abc_curie(wb_paper_id, timeout=INTERACTIVE_TIMEOUT)
         if curie is None:
             raise AbcUnavailableError(f"WBPaper{wb_paper_id} is not in the ABC")
-        return afp_values_from_tags(get_ack_form_tags(curie, timeout=INTERACTIVE_TIMEOUT))
+        tags = get_ack_form_tags(curie, timeout=INTERACTIVE_TIMEOUT)
+        values = afp_values_from_tags(tags)
+        if species_ids and values.get("afp_species"):
+            values["afp_species"] = with_taxon_ids(values["afp_species"], tag_species_taxa(tags))
+        return values
     except AbcUnavailableError:
         raise
     except Exception as e:

@@ -33,7 +33,7 @@ def client():
     return falcon.testing.TestClient(app)
 
 
-def read(client, tags, cgi_body=None, afp_values=None):
+def read(client, tags, cgi_body=None, afp_values=None, taxa=None):
     cgi_response = mock.Mock()
     cgi_response.read.return_value = (cgi_body if cgi_body is not None else json.dumps(CGI_DATA)).encode("utf-8")
     answers = mock.Mock(side_effect=afp_values) if isinstance(afp_values, Exception) else \
@@ -41,7 +41,10 @@ def read(client, tags, cgi_body=None, afp_values=None):
     with mock.patch("src.backend.api.endpoints.submission_form.urlopen", return_value=cgi_response), \
             mock.patch("src.backend.api.endpoints.submission_form.get_ack_form_afp_values", answers), \
             mock.patch("src.backend.api.endpoints.submission_form.get_ack_pipeline_tags",
-                       return_value=tags) as abc:
+                       return_value=tags) as abc, \
+            mock.patch("src.backend.api.endpoints.submission_form.species_taxa",
+                       side_effect=taxa if isinstance(taxa, Exception) else None,
+                       return_value=taxa if isinstance(taxa, dict) else {}):
         result = client.simulate_get('/api/read_paper_info', params={"paper": "00000001", "passwd": "123.4"})
     return result, abc
 
@@ -172,3 +175,31 @@ def test_get_ack_form_afp_values_rebuilds_from_tags():
             mock.patch.object(abc_paper_data, "get_ack_form_tags", return_value=tags):
         values = abc_paper_data.get_ack_form_afp_values("00000001")
     assert values["afp_rnai"] == "in L4" and values["afp_genestudied"] is None
+
+
+# species by taxon (SCRUM-7039)
+
+def test_species_are_read_with_their_taxon_ids(client):
+    tags = ack_tags(genes=[])
+    tags["entities"]["ACKnowledge_pipeline"]["species"] = [("NCBITaxon:54126", "Pristionchus pacificus")]
+    result, _ = read(client, tags, afp_values={"afp_species": "1598;%;Lactobacillus reuteri"})
+    assert result.json["species"] == {"tfp": "54126;%;Pristionchus pacificus", "afp": "1598;%;Lactobacillus reuteri"}
+
+
+def test_saved_answers_are_read_with_species_ids():
+    with mock.patch("src.backend.api.endpoints.submission_form.get_ack_form_afp_values", return_value={}) as answers, \
+            mock.patch("src.backend.api.endpoints.submission_form.get_ack_pipeline_tags", return_value=None):
+        PaperInfoReader.__new__(PaperInfoReader).add_ack_pipeline_data("00000001", json.dumps({}))
+    answers.assert_called_once_with("00000001", species_ids=True)
+
+
+def test_caltech_species_names_get_ids_from_the_ateam(client):
+    result, _ = read(client, None, taxa={"Caenorhabditis elegans": "NCBITaxon:6239"})
+    assert result.json["species"] == {"tfp": "6239;%;Caenorhabditis elegans"}
+
+
+def test_caltech_species_names_stay_names_without_the_abc(client):
+    from wbtools.literature.paper import ABCRequestError
+    result, _ = read(client, None, taxa=ABCRequestError("down"))
+    assert result.status_code == 200
+    assert result.json["species"] == {"tfp": "Caenorhabditis elegans"}
