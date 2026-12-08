@@ -13,3 +13,11 @@ it('stores a transgene whose label lists its synonyms with " | " as one entity, 
     expect(extractEntitiesFromTfpString(stored, "")).toEqual([
         "DAF-16A::GFP ( WBTransgene00007443 )", "nIs189 ( WBTransgene00001293 )"]);
 });
+
+it('keeps the taxon id of each species, SCRUM-7039', () => {
+    // a species picked in the autocomplete keeps its taxon; one listed by name only stays a name
+    const stored = transformEntitiesIntoAfpString(["Pristionchus pacificus ( 54126 ) ", "Caenorhabditis elegans"], "");
+    expect(stored).toEqual("54126;%;Pristionchus pacificus | Caenorhabditis elegans");
+    expect(extractEntitiesFromTfpString(stored, "")).toEqual([
+        "Pristionchus pacificus ( 54126 )", "Caenorhabditis elegans"]);
+});

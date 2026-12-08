@@ -43,7 +43,6 @@ const EntitiesFetchAndSelect = ({ searchString, exactMatchOnly, searchType, addI
         let hasMore = false;
 
         if (apiQueries.length > 0 && apiQueries.every(result => result.status === "success")) {
-            const remAddInfo = searchType === "species";
             let resultsMergedFirst = [];
             let resultsMergedSecond = [];
             const toMatch = new Set(searchEntities.map(entity => entity.toLowerCase()));
@@ -65,18 +64,11 @@ const EntitiesFetchAndSelect = ({ searchString, exactMatchOnly, searchType, addI
             });
 
             const resultsMerged = [...resultsMergedFirst, ...resultsMergedSecond].join('\n');
-            const addInfoRegex = / \( ([^ ]+) \)[ ]+$/;
 
             if (resultsMerged !== undefined && resultsMerged !== "\n") {
                 let newAvailItems = new Set(
                     resultsMerged.split("\n").filter((item) => item !== '')
                 );
-
-                if (remAddInfo) {
-                    newAvailItems = new Set(
-                        [...newAvailItems].map((elem) => elem.replace(addInfoRegex, ""))
-                    );
-                }
 
                 if (newAvailItems.has("more ...")) {
                     newAvailItems.delete("more ...");

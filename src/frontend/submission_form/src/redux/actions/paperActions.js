@@ -72,10 +72,11 @@ export const fetchPaperData = (paper_id, paper_passwd) => {
                 let tfpGenes = getTfpEntitiesOnly(result.data.genestudied, "WBGene");
                 dispatch(setTfpGenes(tfpGenes));
                 
-                let species = getSetOfEntitiesFromWBAPIData(result.data.species, result.data.species, undefined);
+                // species by taxon, "name ( taxon id )", like the genes (SCRUM-7039)
+                let species = getSetOfEntitiesFromWBAPIData(result.data.species, result.data.species, "");
                 dispatch(setSpecies(species.entities(), species.prevSaved()));
                 // Also store the original tfp_ data for species
-                let tfpSpecies = getTfpEntitiesOnly(result.data.species, undefined);
+                let tfpSpecies = getTfpEntitiesOnly(result.data.species, "");
                 dispatch(setTfpSpecies(tfpSpecies));
                 
                 let structCorrCB = getCheckbxOrSingleFieldFromWBAPIData(result.data.structcorr, undefined);
