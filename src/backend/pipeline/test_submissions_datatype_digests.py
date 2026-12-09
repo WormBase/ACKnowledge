@@ -104,3 +104,20 @@ def test_mixed_batch_drops_negatives_and_keeps_positives():
         "WBPaper011": "note",
         "WBPaper012": "legacy",
     }
+
+
+def test_keeps_disease_entries_stored_as_label_strings():
+    # The submission form saves disease_list entries as their label strings.
+    papers = {
+        "WBPaper013": _json(
+            True,
+            comment="checked",
+            diseases=["Huntington's disease ( DOID:12858 ) ",
+                      "amyotrophic lateral sclerosis ( DOID:332 ) ",
+                      "  "],
+        )
+    }
+    assert filter_and_format_disease_submissions(papers) == {
+        "WBPaper013": "checked; diseases: Huntington's disease ( DOID:12858 ), "
+                      "amyotrophic lateral sclerosis ( DOID:332 )"
+    }

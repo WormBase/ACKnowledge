@@ -28,13 +28,23 @@ AFP_WATCHERS_TABLES = {
 logger = logging.getLogger(__name__)
 
 
+def _disease_name(disease):
+    if isinstance(disease, dict):
+        return (disease.get("name") or "").strip()
+    if isinstance(disease, str):
+        return disease.strip()
+    return ""
+
+
 def filter_and_format_disease_submissions(papers_val):
     """Filter and reformat afp_humdis submissions for the curator digest.
 
     For each (paper_id, raw_value):
       - JSON dict with checked=false -> dropped.
       - JSON dict with checked=true  -> display string built from the
-        'comment' field and the 'name' field of each entry in 'diseases'.
+        'comment' field and the entries in 'diseases'. The submission form
+        stores each entry as its label string ("Parkinson's disease
+        ( DOID:14330 ) "); an entry that is a dict contributes its 'name'.
         Falls back to "Checked" when both are empty.
       - Anything else (legacy non-JSON, JSON that isn't a dict) -> kept
         with its original value so pre-JSON submissions still surface.
@@ -52,7 +62,8 @@ def filter_and_format_disease_submissions(papers_val):
         if not data.get("checked", False):
             continue
         comment = (data.get("comment") or "").strip()
-        names = [d.get("name", "") for d in data.get("diseases", []) if d.get("name")]
+        names = [_disease_name(d) for d in data.get("diseases") or []]
+        names = [name for name in names if name]
         parts = []
         if comment:
             parts.append(comment)
